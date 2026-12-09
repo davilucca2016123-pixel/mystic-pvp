@@ -1,6 +1,6 @@
 -- blox_pvp.lua
 -- Target: Blox Fruits (Roblox) | Runtime: Lua 5.1
--- Version: 1.9.0 (True Safe Zone Bypass)
+-- Version: 2.0.0 (PvP Flag & Mansion Bypass)
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -39,31 +39,38 @@ local function equip_melee()
     end
 end
 
--- Checagem real de PvP e SafeZone baseada em Atributos do Roblox
+-- Checagem RIGOROSA de PvP
 local function can_attack(target_player)
-    -- 1. Se o cara tiver atributo "PvP" e estiver falso, ignora
-    if target_player:GetAttribute("PvP") == false then return false end
-    if target_player:GetAttribute("SafeZone") == true then return false end
-    
     local char = target_player.Character
     if not char then return false end
     
-    -- 2. Se a Humanoid estiver com proteção (Forcefield / Shield)
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    if hum and hum:FindFirstChild("Forcefield") then return false end
-    
-    -- 3. Se o cara estiver num Team que bloqueia PvP (comum em Blox Fruits)
-    if target_player.Team and (target_player.Team.Name:lower():find("safe") or target_player.Team.Name:lower():find("neutral")) then
-        return false
-    end
-    
-    -- 4. Raio de exclusão do Spawn principal (Ilha Inicial)
     local hrp = get_hrp(target_player)
-    if hrp and (hrp.Position - Vector3.new(0, 50, 0)).Magnitude < 200 then
-        return false 
+    if not hrp then return false end
+
+    -- 1. Mansão (coordenadas conhecidas do Blox Fruits)
+    -- A mansão fica no topo do mapa, geralmente Y > 300
+    if hrp.Position.Y > 300 then return false end
+
+    -- 2. Zona Segura (Café, Porto, Spawn, etc - Y em torno de 20 a 50)
+    if hrp.Position.Y > 10 and hrp.Position.Y < 60 then
+        -- Checa se está perto da origem (Spawn)
+        if (hrp.Position - Vector3.new(0, 30, 0)).Magnitude < 250 then
+            return false
+        end
     end
 
-    return true -- Passou por todos os testes, pode matar
+    -- 3. Verifica a Flag de PvP do jogo (Blox Fruits usa Stats/PvPEnabled)
+    local pvp_flag = char:FindFirstChild("PvPEnabled") or char:FindFirstChild("PvP")
+    if pvp_flag then
+        if pvp_flag:IsA("BoolValue") and not pvp_flag.Value then return false end
+        if pvp_flag:IsA("IntValue") and pvp_flag.Value == 0 then return false end
+    end
+    
+    -- 4. Se o cara estiver com Forcefield (proteção de spawn/morte)
+    local hum = get_humanoid(target_player)
+    if hum and hum:FindFirstChild("Forcefield") then return false end
+
+    return true -- Passou em tudo
 end
 
 local function find_target()
@@ -76,7 +83,7 @@ local function find_target()
             local h = get_humanoid(plr)
             local r = get_hrp(plr)
             if h and r and h.Health > 0 then
-                if can_attack(plr) then -- Aplica o filtro PvP/SafeZone
+                if can_attack(plr) then
                     local dist = (r.Position - my_hrp.Position).Magnitude
                     if dist < min_dist then
                         closest = {player = plr, humanoid = h, hrp = r}
@@ -103,11 +110,6 @@ local function attack_target(target)
     
     if tool then
         pcall(function() tool:Activate() end)
-    end
-    
-    local r = ReplicatedStorage:FindFirstChild("CombatRemote", true) or ReplicatedStorage:FindFirstChild("Damage", true)
-    if r then
-        pcall(function() r:FireServer(target.player.Character) end)
     end
 end
 
@@ -192,7 +194,7 @@ task.spawn(function()
                 status.Text = "Atacando: " .. t.player.Name
                 status.TextColor3 = Color3.fromRGB(255, 100, 100)
             else
-                status.Text = "Nenhum alvo liberado no mapa"
+                status.Text = "Nenhum alvo PvP ativo"
                 status.TextColor3 = Color3.fromRGB(150, 150, 150)
             end
         else
