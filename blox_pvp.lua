@@ -1,6 +1,6 @@
 -- blox_pvp.lua
 -- Target: Blox Fruits (Roblox) | Runtime: Lua 5.1
--- Version: 1.8.0 (Safe Zone Bypass Fix)
+-- Version: 1.9.0 (True Safe Zone Bypass)
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -39,30 +39,31 @@ local function equip_melee()
     end
 end
 
--- NOVA CHECAGEM DE SAFE ZONE (Bypass via Combate/Estado do Player)
-local function is_safe(target_player)
+-- Checagem real de PvP e SafeZone baseada em Atributos do Roblox
+local function can_attack(target_player)
+    -- 1. Se o cara tiver atributo "PvP" e estiver falso, ignora
+    if target_player:GetAttribute("PvP") == false then return false end
+    if target_player:GetAttribute("SafeZone") == true then return false end
+    
     local char = target_player.Character
-    if not char then return true end
+    if not char then return false end
     
-    -- 1. Se o cara estiver com a tag de PvP desligada (CombatTag)
-    -- No Blox Fruits, quando você está na safe zone, você não tem a tag de combate ativa.
-    local combat_tag = char:FindFirstChild("CombatTag") or char:FindFirstChild("InCombat")
-    if combat_tag then return false end -- Se tem a tag, pode matar!
+    -- 2. Se a Humanoid estiver com proteção (Forcefield / Shield)
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum and hum:FindFirstChild("Forcefield") then return false end
     
-    -- 2. Se o cara tiver alguma parte invisível que indica proteção (força/escudo)
-    if char:FindFirstChild("Forcefield") or char:FindFirstChild("Protection") then return true end
-    
-    -- 3. Verifica se ele está em ilhas iniciais (Spawn) -- Geralmente Y alto e perto do centro
-    local hrp = get_hrp(target_player)
-    if hrp then
-        -- Se o cara estiver muito perto do spawn padrão (0, 50, 0) em qualquer raio, ignora
-        if (hrp.Position - Vector3.new(0, 50, 0)).Magnitude < 150 then
-            return true
-        end
+    -- 3. Se o cara estiver num Team que bloqueia PvP (comum em Blox Fruits)
+    if target_player.Team and (target_player.Team.Name:lower():find("safe") or target_player.Team.Name:lower():find("neutral")) then
+        return false
     end
     
-    -- Se passou por tudo, ele NÃO está seguro
-    return false
+    -- 4. Raio de exclusão do Spawn principal (Ilha Inicial)
+    local hrp = get_hrp(target_player)
+    if hrp and (hrp.Position - Vector3.new(0, 50, 0)).Magnitude < 200 then
+        return false 
+    end
+
+    return true -- Passou por todos os testes, pode matar
 end
 
 local function find_target()
@@ -75,8 +76,7 @@ local function find_target()
             local h = get_humanoid(plr)
             local r = get_hrp(plr)
             if h and r and h.Health > 0 then
-                -- Só ataca se NÃO estiver seguro
-                if not is_safe(plr) then
+                if can_attack(plr) then -- Aplica o filtro PvP/SafeZone
                     local dist = (r.Position - my_hrp.Position).Magnitude
                     if dist < min_dist then
                         closest = {player = plr, humanoid = h, hrp = r}
@@ -192,7 +192,7 @@ task.spawn(function()
                 status.Text = "Atacando: " .. t.player.Name
                 status.TextColor3 = Color3.fromRGB(255, 100, 100)
             else
-                status.Text = "Nenhum alvo fora da SafeZone"
+                status.Text = "Nenhum alvo liberado no mapa"
                 status.TextColor3 = Color3.fromRGB(150, 150, 150)
             end
         else
