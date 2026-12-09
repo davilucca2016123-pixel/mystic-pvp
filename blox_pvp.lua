@@ -1,6 +1,6 @@
 -- blox_pvp.lua
 -- Target: Blox Fruits (Roblox) | Runtime: Lua 5.1
--- Version: 1.7.0 (Player Hunter / Safe Zone Bypass)
+-- Version: 1.8.0 (Safe Zone Bypass Fix)
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -9,9 +9,8 @@ local Workspace = game:GetService("Workspace")
 local LocalPlayer = Players.LocalPlayer
 
 local CONFIG = {
-    kill_all = false,
-    auto_pvp = false, -- Agora é o Player Hunter
-    attack_delay = 0.1, -- Um pouco mais devagar pra n tomar kick de teleporte
+    auto_pvp = false,
+    attack_delay = 0.1,
     auto_equip = true,
 }
 
@@ -40,25 +39,32 @@ local function equip_melee()
     end
 end
 
--- Verifica se o player está na safe zone (Zona Segura)
-local function is_in_safe_zone(hrp)
-    -- O Blox Fruits usa uma pasta invisível chamada "SafeZone" ou "SafeZones" no Workspace
-    local safe_zones = Workspace:FindFirstChild("SafeZone") or Workspace:FindFirstChild("SafeZones")
-    if not safe_zones then return false end -- Se não achar a pasta, assume que pode matar
+-- NOVA CHECAGEM DE SAFE ZONE (Bypass via Combate/Estado do Player)
+local function is_safe(target_player)
+    local char = target_player.Character
+    if not char then return true end
     
-    for _, zone in ipairs(safe_zones:GetDescendants()) do
-        if zone:IsA("BasePart") then
-            -- Se o player estiver dentro do raio da parte invisível da zona
-            local mag = (hrp.Position - zone.Position).Magnitude
-            if mag <= (zone.Size.Magnitude / 2) then
-                return true
-            end
+    -- 1. Se o cara estiver com a tag de PvP desligada (CombatTag)
+    -- No Blox Fruits, quando você está na safe zone, você não tem a tag de combate ativa.
+    local combat_tag = char:FindFirstChild("CombatTag") or char:FindFirstChild("InCombat")
+    if combat_tag then return false end -- Se tem a tag, pode matar!
+    
+    -- 2. Se o cara tiver alguma parte invisível que indica proteção (força/escudo)
+    if char:FindFirstChild("Forcefield") or char:FindFirstChild("Protection") then return true end
+    
+    -- 3. Verifica se ele está em ilhas iniciais (Spawn) -- Geralmente Y alto e perto do centro
+    local hrp = get_hrp(target_player)
+    if hrp then
+        -- Se o cara estiver muito perto do spawn padrão (0, 50, 0) em qualquer raio, ignora
+        if (hrp.Position - Vector3.new(0, 50, 0)).Magnitude < 150 then
+            return true
         end
     end
+    
+    -- Se passou por tudo, ele NÃO está seguro
     return false
 end
 
--- Varre o mapa inteiro e retorna o jogador mais próximo fora da safe zone
 local function find_target()
     local closest, min_dist = nil, math.huge
     local my_hrp = get_hrp(LocalPlayer)
@@ -69,7 +75,8 @@ local function find_target()
             local h = get_humanoid(plr)
             local r = get_hrp(plr)
             if h and r and h.Health > 0 then
-                if not is_in_safe_zone(r) then
+                -- Só ataca se NÃO estiver seguro
+                if not is_safe(plr) then
                     local dist = (r.Position - my_hrp.Position).Magnitude
                     if dist < min_dist then
                         closest = {player = plr, humanoid = h, hrp = r}
@@ -89,7 +96,6 @@ local function attack_target(target)
     if not char or not my_hrp then return end
     local tool = char:FindFirstChildWhichIsA("Tool")
     
-    -- Teleporte forçado
     my_hrp.Anchored = true
     local pos = target.hrp.Position
     my_hrp.CFrame = CFrame.new(pos + Vector3.new(0, 2, 0), pos)
@@ -107,10 +113,7 @@ end
 
 local function hunter_tick()
     if not CONFIG.auto_pvp then return end
-    
-    -- Acha um alvo no mapa todo (fora da safe zone)
     local target = find_target()
-    
     if target then
         attack_target(target)
     end
@@ -171,7 +174,6 @@ eb = mk("AUTO MELEE: ON", 85, Color3.fromRGB(30, 100, 30), function()
     eb.BackgroundColor3 = CONFIG.auto_equip and Color3.fromRGB(30, 100, 30) or Color3.fromRGB(40, 40, 40)
 end)
 
--- Status Label
 local status = Instance.new("TextLabel")
 status.Size = UDim2.new(1, -20, 0, 30)
 status.Position = UDim2.new(0, 10, 0, 130)
@@ -182,7 +184,6 @@ status.TextSize = 12
 status.Text = "Procurando alvos..."
 status.Parent = frame
 
--- Atualiza o status visual
 task.spawn(function()
     while task.wait(1) do
         if CONFIG.auto_pvp then
